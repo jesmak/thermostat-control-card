@@ -1,0 +1,100 @@
+{
+    "states": {
+        "climate.living_room": {
+            "state": "heat",
+            "attributes": {
+                "friendly_name": "Living room",
+                "supported_features": 953,
+                "hvac_modes": ["off", "heat_cool", "heat", "cool", "dry", "fan_only"],
+                "min_temp": 16,
+                "max_temp": 30,
+                "target_temp_step": 0.5,
+                "temperature": 21.5,
+                "current_temperature": 19.5,
+                "hvac_action": "heating",
+                "fan_modes": ["auto", "low", "medium", "high"],
+                "fan_mode": "medium",
+                "swing_modes": ["Auto", "Up", "Upper", "Middle", "Lower", "Down"],
+                "swing_mode": "Lower",
+                "swing_horizontal_modes": ["Auto", "Left", "Center", "Right"],
+                "swing_horizontal_mode": "Right",
+                "preset_modes": ["none", "eco", "boost"],
+                "preset_mode": "eco"
+            }
+        },
+        "climate.office": {
+            "state": "cool",
+            "attributes": {
+                "friendly_name": "Office",
+                "supported_features": 681,
+                "hvac_modes": ["off", "cool", "dry", "fan_only"],
+                "min_temp": 18,
+                "max_temp": 30,
+                "target_temp_step": 1,
+                "temperature": 23,
+                "current_temperature": 26.2,
+                "hvac_action": "cooling",
+                "fan_modes": ["auto", "1", "2", "3", "4", "5", "6", "7"],
+                "fan_mode": "5",
+                "swing_modes": ["Auto", "Up", "Middle", "Down", "Swing"],
+                "swing_mode": "Swing",
+                "swing_horizontal_modes": ["Auto", "Left", "Center", "Right"],
+                "swing_horizontal_mode": "Auto"
+            }
+        },
+        "switch.fireplace_mode": { "state": "off", "attributes": { "friendly_name": "Fireplace mode", "icon": "mdi:fireplace" } },
+        "switch.air_purifier": { "state": "on", "attributes": { "friendly_name": "Air purifier", "icon": "mdi:air-purifier" } },
+        "sensor.heat_pump_power": {
+            "state": "640",
+            "attributes": { "friendly_name": "Power", "device_class": "power", "unit_of_measurement": "W" }
+        },
+        "sensor.outdoor_temperature": {
+            "state": "-8.5",
+            "attributes": { "friendly_name": "Outdoors", "device_class": "temperature", "unit_of_measurement": "°C" }
+        },
+        "input_boolean.price_control": { "state": "on", "attributes": { "friendly_name": "Price control" } },
+        "input_number.price_limit": {
+            "state": "15.0",
+            "attributes": { "friendly_name": "Price limit", "min": 0, "max": 100, "step": 0.5, "unit_of_measurement": "c/kWh" }
+        },
+        "sensor.electricity_price": {
+            "state": "6.2",
+            "attributes": { "friendly_name": "Price now", "unit_of_measurement": "c/kWh", "icon": "mdi:cash" }
+        },
+        "button.quiet_mode": { "state": "unknown", "attributes": { "friendly_name": "Quiet mode", "icon": "mdi:leaf" } },
+        "button.display": { "state": "unknown", "attributes": { "friendly_name": "Display", "icon": "mdi:brightness-6" } }
+    },
+    "shots": [
+        {
+            "name": "living-room",
+            "width": 400,
+            "card": {
+                "type": "custom:thermostat-control-card",
+                "entity": "climate.living_room",
+                "controls": ["switch.fireplace_mode", "switch.air_purifier", "sensor.heat_pump_power", "sensor.outdoor_temperature"],
+                "groups": [
+                    {
+                        "name": "Price control",
+                        "icon": "mdi:cash-clock",
+                        "summary": ["sensor.electricity_price"],
+                        "controls": ["input_boolean.price_control", "input_number.price_limit", "sensor.electricity_price"]
+                    }
+                ]
+            }
+        },
+        {
+            "name": "office",
+            "width": 400,
+            "card": {
+                "type": "custom:thermostat-control-card",
+                "entity": "climate.office",
+                "controls": ["button.quiet_mode", "button.display"]
+            }
+        },
+        {
+            "name": "compact",
+            "width": 400,
+            "card": { "type": "custom:thermostat-control-card", "entity": "climate.living_room", "layout": "compact" }
+        }
+    ]
+}
