@@ -1,4 +1,4 @@
-import type { ActionConfig, LovelaceCardConfig } from "./hass";
+import type { LovelaceCardConfig } from "./hass";
 
 export const LAYOUTS = ["full", "compact"] as const;
 export type Layout = (typeof LAYOUTS)[number];
@@ -49,13 +49,7 @@ export interface GroupConfig {
 
 export type Choices = Array<string | ChoiceConfig>;
 
-export interface ActionsConfig {
-    tap_action?: ActionConfig;
-    hold_action?: ActionConfig;
-    double_tap_action?: ActionConfig;
-}
-
-export interface ThermostatControlCardConfig extends LovelaceCardConfig, ActionsConfig {
+export interface ThermostatControlCardConfig extends LovelaceCardConfig {
     entity?: string;
     layout?: Layout;
     /** Replaces the entity's name. One of only spaces is no name. */

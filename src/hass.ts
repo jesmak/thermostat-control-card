@@ -36,8 +36,3 @@ export interface LovelaceCardConfig {
     type: string;
     [key: string]: unknown;
 }
-
-export interface ActionConfig {
-    action: string;
-    [key: string]: unknown;
-}

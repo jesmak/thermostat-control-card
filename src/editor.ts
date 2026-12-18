@@ -1,6 +1,6 @@
 /**
  * The card's visual editor: its layout first, its title and icon, the thermostat and the entities that tell more of it,
- * the parts shown, each part's choices, the user's own controls, the groups, and the actions last.
+ * the parts shown, each part's choices, the user's own controls and the groups.
  */
 import { LitElement, css, html, nothing } from "lit";
 import type { CSSResultGroup, TemplateResult } from "lit";
@@ -16,7 +16,6 @@ import {
     editorTools,
     helperOf,
     hiddenOf,
-    interactionsSection,
     layoutField,
     shownField,
     shownOf,
@@ -186,8 +185,7 @@ export class ThermostatControlCardEditor extends LitElement {
             schema,
             (value) => this.setTop(value as ThermostatControlCardConfig & { shown?: string[] }, offered),
         )}
-        ${choosers.map((chooser) => this.choicesPanel(chooser, entity!))} ${this.controlList(undefined)} ${this.groupList()}
-        ${this.form(config, [interactionsSection()], (value) => this.commit(tidyConfig(value as ThermostatControlCardConfig), false))}`;
+        ${choosers.map((chooser) => this.choicesPanel(chooser, entity!))} ${this.controlList(undefined)} ${this.groupList()}`;
     }
 
     private form(data: object, schema: unknown[], changed: (value: object) => void, prefix = ""): TemplateResult {

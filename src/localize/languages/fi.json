@@ -105,11 +105,6 @@
         "count_other": "{count} säädintä",
         "move_up": "Siirrä ylös",
         "move_down": "Siirrä alas",
-        "remove": "Poista",
-        "interactions": "Toiminnot",
-        "tap_action": "Napautus",
-        "tap_action_helper": "Toiminnot koskevat kortin otsikkoa",
-        "hold_action": "Pitkä painallus",
-        "double_tap_action": "Kaksoisnapautus"
+        "remove": "Poista"
     }
 }

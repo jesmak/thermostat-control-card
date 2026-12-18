@@ -603,61 +603,6 @@ function r5(r6) {
   return n4({ ...r6, state: true, attribute: false });
 }
 
-// src/actions.ts
-var HOLD_MS = 500;
-var DOUBLE_TAP_MS = 250;
-function hasAction(action) {
-  return action !== void 0 && action.action !== "none";
-}
-function isTappable(config) {
-  return config.tap_action === void 0 || hasAction(config.tap_action) || hasAction(config.hold_action) || hasAction(config.double_tap_action);
-}
-var GestureDetector = class {
-  constructor(config, fire) {
-    this.config = config;
-    this.fire = fire;
-    this.held = false;
-  }
-  pointerDown(event) {
-    this.held = false;
-    clearTimeout(this.holdTimer);
-    if (event.button === 0 && hasAction(this.config()?.hold_action)) {
-      this.holdTimer = setTimeout(() => {
-        this.held = true;
-        this.fire("hold");
-      }, HOLD_MS);
-    }
-  }
-  pointerUp() {
-    clearTimeout(this.holdTimer);
-  }
-  click() {
-    if (this.held) {
-      this.held = false;
-      return;
-    }
-    if (!hasAction(this.config()?.double_tap_action)) {
-      this.fire("tap");
-      return;
-    }
-    if (this.tapTimer !== void 0) {
-      clearTimeout(this.tapTimer);
-      this.tapTimer = void 0;
-      this.fire("double_tap");
-      return;
-    }
-    this.tapTimer = setTimeout(() => {
-      this.tapTimer = void 0;
-      this.fire("tap");
-    }, DOUBLE_TAP_MS);
-  }
-  dispose() {
-    clearTimeout(this.holdTimer);
-    clearTimeout(this.tapTimer);
-    this.tapTimer = void 0;
-  }
-};
-
 // src/const.ts
 var CARD_VERSION = "1.0.0";
 var STEP_DELAY_MS = 1e3;
@@ -851,18 +796,6 @@ function dropdown(name, values, text) {
 }
 function layoutField(layouts, text) {
   return dropdown("layout", layouts, text);
-}
-function interactionsSection() {
-  return {
-    type: "expandable",
-    name: "interactions",
-    flatten: true,
-    schema: [
-      { name: "tap_action", selector: { ui_action: { default_action: "more-info" } } },
-      { name: "hold_action", selector: { ui_action: { default_action: "none" } } },
-      { name: "double_tap_action", selector: { ui_action: { default_action: "none" } } }
-    ]
-  };
 }
 function shownField(offered, label) {
   return {
@@ -1191,12 +1124,7 @@ var en_default = {
     count_other: "{count} controls",
     move_up: "Move up",
     move_down: "Move down",
-    remove: "Remove",
-    interactions: "Interactions",
-    tap_action: "Tap",
-    tap_action_helper: "The interactions are those of the card's title",
-    hold_action: "Hold",
-    double_tap_action: "Double tap"
+    remove: "Remove"
   }
 };
 
@@ -1308,12 +1236,7 @@ var fi_default = {
     count_other: "{count} s\xE4\xE4dint\xE4",
     move_up: "Siirr\xE4 yl\xF6s",
     move_down: "Siirr\xE4 alas",
-    remove: "Poista",
-    interactions: "Toiminnot",
-    tap_action: "Napautus",
-    tap_action_helper: "Toiminnot koskevat kortin otsikkoa",
-    hold_action: "Pitk\xE4 painallus",
-    double_tap_action: "Kaksoisnapautus"
+    remove: "Poista"
   }
 };
 
@@ -1969,8 +1892,7 @@ var ThermostatControlCardEditor = class extends i4 {
       schema,
       (value) => this.setTop(value, offered)
     )}
-        ${choosers.map((chooser) => this.choicesPanel(chooser, entity))} ${this.controlList(void 0)} ${this.groupList()}
-        ${this.form(config, [interactionsSection()], (value) => this.commit(tidyConfig(value), false))}`;
+        ${choosers.map((chooser) => this.choicesPanel(chooser, entity))} ${this.controlList(void 0)} ${this.groupList()}`;
   }
   form(data, schema, changed, prefix = "") {
     return b2`<ha-form
@@ -2354,18 +2276,6 @@ var styles = [
             display: flex;
             align-items: center;
             gap: 8px;
-            text-align: start;
-            border-radius: 8px;
-            position: relative;
-        }
-
-        /* The lit area reaches 4 px past the title at both ends. */
-        button.name::after {
-            content: "";
-            position: absolute;
-            inset: 0 -4px;
-            border-radius: 8px;
-            pointer-events: none;
         }
 
         .pill {
@@ -3092,7 +3002,6 @@ var styles = [
                 color: var(--primary-text-color);
             }
 
-            button.name:hover::after,
             .tile:not(.on, :disabled):hover,
             button.control.kind-value:hover,
             .group:hover,
@@ -3161,10 +3070,6 @@ var ThermostatControlCard = class extends i4 {
     /** Changes shown as made until the entity reports them, by the entity and the attribute. */
     this.pending = /* @__PURE__ */ new Map();
     this.numberTimers = /* @__PURE__ */ new Map();
-    this.gestures = new GestureDetector(
-      () => this.config,
-      (gesture) => this.fire("hass-action", { config: this.config, action: gesture })
-    );
     this.resizes = new ResizeObserver(() => this.fit());
     this.scaleDown = (event) => {
       const entity = this.entity();
@@ -3292,7 +3197,6 @@ var ThermostatControlCard = class extends i4 {
   disconnectedCallback() {
     super.disconnectedCallback();
     this.resizes.disconnect();
-    this.gestures.dispose();
     this.stopFollowing();
     this.dialog()?.close();
     this.drag = void 0;
@@ -3700,23 +3604,14 @@ var ThermostatControlCard = class extends i4 {
     const mode = this.modeOf(entity);
     const icon = iconModeOf(config) === "custom" ? config.icon : this.modeIcon(entity, mode);
     const colored = config.icon_color !== false ? "--look-state: var(--mode)" : "";
-    const tappable = isTappable(config);
-    const title = b2`${icon ? b2`<span class="look-disc" style=${colored}><ha-icon icon=${icon}></ha-icon></span>` : A}
-            <span class="look-title" title=${name}>${name}</span>`;
     const status = this.status();
     const sub = compact && status ? status : entity.attributes.assumed_state ? this.text("card.assumed") : "";
     const current = this.current(entity);
     return b2`<div class="look-header">
-                ${tappable ? b2`<button
-                              class="name"
-                              aria-label=${name || this.entityName(entity)}
-                              @pointerdown=${(event) => this.gestures.pointerDown(event)}
-                              @pointerup=${() => this.gestures.pointerUp()}
-                              @pointercancel=${() => this.gestures.pointerUp()}
-                              @click=${() => this.gestures.click()}
-                          >
-                              ${title}
-                          </button>` : b2`<div class="name">${title}</div>`}
+                <div class="name">
+                    ${icon ? b2`<span class="look-disc" style=${colored}><ha-icon icon=${icon}></ha-icon></span>` : A}
+                    <span class="look-title" title=${name}>${name}</span>
+                </div>
                 ${compact ? current === void 0 ? A : b2`<span class="reading" title=${this.text("card.current")}
                                   >${this.currentText(entity)}<small> ${this.unit()}</small></span
                               >` : this.pill(entity, status)}

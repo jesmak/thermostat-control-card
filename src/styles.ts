@@ -77,18 +77,6 @@ export const styles: CSSResultGroup = [
             display: flex;
             align-items: center;
             gap: 8px;
-            text-align: start;
-            border-radius: 8px;
-            position: relative;
-        }
-
-        /* The lit area reaches 4 px past the title at both ends. */
-        button.name::after {
-            content: "";
-            position: absolute;
-            inset: 0 -4px;
-            border-radius: 8px;
-            pointer-events: none;
         }
 
         .pill {
@@ -815,7 +803,6 @@ export const styles: CSSResultGroup = [
                 color: var(--primary-text-color);
             }
 
-            button.name:hover::after,
             .tile:not(.on, :disabled):hover,
             button.control.kind-value:hover,
             .group:hover,

@@ -8,7 +8,6 @@ import { LitElement, html, nothing } from "lit";
 import type { CSSResultGroup, PropertyValues, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
-import { GestureDetector, isTappable } from "./actions";
 import { CARD_VERSION, DEFAULT_POWER_LIMIT, PAGE_STEPS, PENDING_MS, STEP_DELAY_MS } from "./const";
 import { callFor, domainOf, kindOf, numberWithin, usable } from "./controls";
 import { ACTION_MODES, doing } from "./doing";
@@ -104,10 +103,6 @@ export class ThermostatControlCard extends LitElement {
     private iconsFor?: string;
     private stepTimer?: number;
     private readonly numberTimers = new Map<string, number>();
-    private readonly gestures = new GestureDetector(
-        () => this.config,
-        (gesture) => this.fire("hass-action", { config: this.config, action: gesture }),
-    );
     private readonly resizes = new ResizeObserver(() => this.fit());
 
     public static getStubConfig(hass?: HomeAssistant): Record<string, unknown> {
@@ -183,7 +178,6 @@ export class ThermostatControlCard extends LitElement {
     public disconnectedCallback(): void {
         super.disconnectedCallback();
         this.resizes.disconnect();
-        this.gestures.dispose();
         this.stopFollowing();
         this.dialog()?.close();
         this.drag = undefined;
@@ -742,27 +736,14 @@ export class ThermostatControlCard extends LitElement {
         const mode = this.modeOf(entity);
         const icon = iconModeOf(config) === "custom" ? config.icon : this.modeIcon(entity, mode);
         const colored = config.icon_color !== false ? "--look-state: var(--mode)" : "";
-        const tappable = isTappable(config);
-        const title = html`${icon ? html`<span class="look-disc" style=${colored}><ha-icon icon=${icon}></ha-icon></span>` : nothing}
-            <span class="look-title" title=${name}>${name}</span>`;
         const status = this.status();
         const sub = compact && status ? status : entity.attributes.assumed_state ? this.text("card.assumed") : "";
         const current = this.current(entity);
         return html`<div class="look-header">
-                ${
-                    tappable
-                        ? html`<button
-                              class="name"
-                              aria-label=${name || this.entityName(entity)}
-                              @pointerdown=${(event: PointerEvent) => this.gestures.pointerDown(event)}
-                              @pointerup=${() => this.gestures.pointerUp()}
-                              @pointercancel=${() => this.gestures.pointerUp()}
-                              @click=${() => this.gestures.click()}
-                          >
-                              ${title}
-                          </button>`
-                        : html`<div class="name">${title}</div>`
-                }
+                <div class="name">
+                    ${icon ? html`<span class="look-disc" style=${colored}><ha-icon icon=${icon}></ha-icon></span>` : nothing}
+                    <span class="look-title" title=${name}>${name}</span>
+                </div>
                 ${
                     compact
                         ? current === undefined

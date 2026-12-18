@@ -105,11 +105,6 @@
         "count_other": "{count} controls",
         "move_up": "Move up",
         "move_down": "Move down",
-        "remove": "Remove",
-        "interactions": "Interactions",
-        "tap_action": "Tap",
-        "tap_action_helper": "The interactions are those of the card's title",
-        "hold_action": "Hold",
-        "double_tap_action": "Double tap"
+        "remove": "Remove"
     }
 }

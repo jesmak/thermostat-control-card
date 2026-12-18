@@ -65,9 +65,6 @@ instead of shrinking its buttons.
 | `in_order`               | list    | Any of `fan_mode`, `swing_mode` and `swing_horizontal_mode`, whose choices are in order and so can be drawn whatever they are called. See [the drawings](#the-fan-and-the-air) |                                           |
 | `controls`               | list    | Your own controls as tiles on the card. See [your own controls](#your-own-controls)                                                                                            |                                           |
 | `groups`                 | list    | Groups of your own controls, each a line that opens them                                                                                                                       |                                           |
-| `tap_action`             | action  | What a tap on the title does                                                                                                                                                   | `more-info`                               |
-| `hold_action`            | action  | What holding the title does                                                                                                                                                    | `none`                                    |
-| `double_tap_action`      | action  | What a double tap on the title does                                                                                                                                            | `none`                                    |
 
 Every option can be set in the card's visual editor.
 
@@ -104,9 +101,8 @@ Each item of `groups` is an object with these keys:
 
 ## What it shows
 
-- **The header:** the mode's icon in its colour, the name, and what the device is doing. A tap on the name opens the
-  thermostat's own dialog. A device that never confirms its commands, such as one controlled over infrared, says so
-  under its name.
+- **The header:** the mode's icon in its colour, the name, and what the device is doing. A device that never confirms
+  its commands, such as one controlled over infrared, says so under its name.
 - **The target temperature,** with − and + on its sides and the current temperature under it. Presses in a row are sent
   as one command, a second after the last. The new target is shown at once, and goes back if the command fails.
 - **The scale,** from the lowest to the highest target the device takes. A line marks the current temperature and a
