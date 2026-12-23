@@ -113,10 +113,6 @@ export const styles: CSSResultGroup = [
             white-space: nowrap;
         }
 
-        .look-header:has(.look-disc) + .sub {
-            padding-inline-start: 40px;
-        }
-
         .sub.warns {
             color: var(--warning-color, #ffa600);
         }
@@ -219,6 +215,21 @@ export const styles: CSSResultGroup = [
             white-space: nowrap;
             color: var(--secondary-text-color);
             --mdc-icon-size: 14px;
+        }
+
+        /* A small line, so its two numbers take a tap from a little over themselves too. */
+        .under .pick {
+            position: relative;
+        }
+
+        .under .pick::after {
+            content: "";
+            position: absolute;
+            inset: -8px -4px 0;
+        }
+
+        .under .pick + .pick {
+            margin-inline-start: 5px;
         }
 
         .scale {
@@ -565,6 +576,8 @@ export const styles: CSSResultGroup = [
         }
 
         .target.two {
+            display: flex;
+            gap: 8px;
             font-size: 17px;
         }
 

@@ -38,10 +38,13 @@ type Chooser = "modes" | Air;
 
 const optionOf = (chooser: Chooser) => (chooser === "modes" ? "modes" : CHOICE_OPTIONS[chooser]);
 
+/** The options that list a part's choices. */
+const CHOICES: string[] = ["modes", ...Object.values(CHOICE_OPTIONS)];
+
 const TYPED = ["title", "power_limit", "name"];
 
 /** The choices the entity has for a part, in its own order. */
-export function entityChoices(entity: HassEntity | undefined, chooser: Chooser): string[] {
+function entityChoices(entity: HassEntity | undefined, chooser: Chooser): string[] {
     if (!entity) return [];
     const climate = domainOf(entity.entity_id) === "climate";
     const has = entity.attributes[chooser === "modes" ? (climate ? "hvac_modes" : "operation_list") : `${chooser}s`];
@@ -95,6 +98,8 @@ export function tidyConfig(value: ThermostatControlCardConfig): ThermostatContro
         const field = config[key];
         // An empty title, which only YAML can have, is no title. The field reports a cleared one as unset.
         if (key === "title" && field === "") continue;
+        // An emptied list of choices offers none, while one left out offers them all.
+        if (CHOICES.includes(key) && Array.isArray(field)) continue;
         if (field === undefined || field === null || field === "" || (Array.isArray(field) && !field.length)) delete config[key];
     }
     return config;

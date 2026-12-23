@@ -6,10 +6,14 @@ the air's directions drawn, and room for your own controls.
 [![GitHub Release][releases-shield]][releases] [![GitHub Release Date][release-date-shield]][releases] [![Downloads][downloads-shield]][releases] [![Marketplace][marketplace-shield]][marketplace] [![License][license-shield]](LICENSE)
 
 <p>
-<img src="https://raw.githubusercontent.com/jesmak/thermostat-control-card/main/docs/images/living-room-light.png#gh-light-mode-only" width="400" alt="A living room heat pump heating to 21.5 degrees, with its modes, fan, air directions and preset, two switches, two sensors and a price control group">
-<img src="https://raw.githubusercontent.com/jesmak/thermostat-control-card/main/docs/images/living-room-dark.png#gh-dark-mode-only" width="400" alt="A living room heat pump heating to 21.5 degrees, with its modes, fan, air directions and preset, two switches, two sensors and a price control group">
-<img src="https://raw.githubusercontent.com/jesmak/thermostat-control-card/main/docs/images/office-light.png#gh-light-mode-only" width="400" alt="An office air conditioner cooling to 23 degrees, with seven fan speeds, its air directions and two buttons of the user's own">
-<img src="https://raw.githubusercontent.com/jesmak/thermostat-control-card/main/docs/images/office-dark.png#gh-dark-mode-only" width="400" alt="An office air conditioner cooling to 23 degrees, with seven fan speeds, its air directions and two buttons of the user's own">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jesmak/thermostat-control-card/main/docs/images/living-room-dark.png">
+  <img src="https://raw.githubusercontent.com/jesmak/thermostat-control-card/main/docs/images/living-room-light.png" width="400" alt="A living room heat pump heating to 21.5 degrees, with its modes, fan, air directions and preset, two switches, two sensors and a price control group">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jesmak/thermostat-control-card/main/docs/images/office-dark.png">
+  <img src="https://raw.githubusercontent.com/jesmak/thermostat-control-card/main/docs/images/office-light.png" width="400" alt="An office air conditioner cooling to 23 degrees, with seven fan speeds, its air directions and two buttons of the user's own">
+</picture>
 </p>
 
 ## What is it?
@@ -106,10 +110,10 @@ Each item of `groups` is an object with these keys:
 - **The target temperature,** with − and + on its sides and the current temperature under it. Presses in a row are sent
   as one command, a second after the last. The new target is shown at once, and goes back if the command fails.
 - **The scale,** from the lowest to the highest target the device takes. A line marks the current temperature and a
-  handle the target, and the stretch between them is in the mode's colour. Drag the handle or tap the scale to set the
-  target. On a touch screen it moves only when the finger goes sideways, so scrolling the page over it changes nothing.
-  With the keyboard, the arrow keys move the target by a step, Page Up and Page Down by ten, and Home and End to the
-  ends.
+  handle the target, and the stretch between them is in the mode's colour. Drag the handle or click the scale to set the
+  target. On a touch screen it moves only when the finger goes sideways, so a tap or scrolling the page over it changes
+  nothing. With the keyboard, the arrow keys move the target by a step, Page Up and Page Down by ten, and Home and End to
+  the ends.
 - **The modes,** each chosen one in its own colour. All of them are named when the names fit, and otherwise the chosen one.
 - **The fan, the two air directions and the preset,** a tile for each that the device has. A tap opens the choices, and
   another picks one.
@@ -163,7 +167,7 @@ Any entity can be on the card in two ways, as a tile in `controls` or as a row i
 | Anything else, such as a sensor                                                | Its state, a tap opens it  | Its state                  |
 
 Tiles are two on a line. A group is one line on the card, with its name and the states in its `summary`, and a tap opens
-its controls over the card. An entity that is unavailable can't be changed, and its tile is dimmed.
+its controls over the card. An entity that is unavailable can't be changed.
 
 ## Layouts
 
@@ -172,8 +176,10 @@ its controls over the card. An entity that is unavailable can't be changed, and 
 **`compact`** is two rows high, with the name, the current temperature and the target. The button at its end shows the mode,
 the fan and the air, and opens everything else under the card, or over it when there is no room below. The reason from `status` is shown under the name.
 
-<img src="https://raw.githubusercontent.com/jesmak/thermostat-control-card/main/docs/images/compact-light.png#gh-light-mode-only" width="410" alt="The living room's heat pump in the compact layout, two rows high">
-<img src="https://raw.githubusercontent.com/jesmak/thermostat-control-card/main/docs/images/compact-dark.png#gh-dark-mode-only" width="410" alt="The living room's heat pump in the compact layout, two rows high">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/jesmak/thermostat-control-card/main/docs/images/compact-dark.png">
+  <img src="https://raw.githubusercontent.com/jesmak/thermostat-control-card/main/docs/images/compact-light.png" width="410" alt="The living room's heat pump in the compact layout, two rows high">
+</picture>
 
 The card's height follows from what is on it and ends on a whole row of a sections view. It never changes with the
 card's width or with what the device is doing. Texts that don't fit are cut short, with the whole text as a tooltip.
@@ -278,6 +284,7 @@ is the file the Marketplace installs and is committed to the repository.
 | `src/places.ts`, `src/draw.ts`   | The order of fan speeds and air directions, and their drawings |
 | `src/target.ts`                  | One or two targets, their limits and steps, and the scale      |
 | `src/doing.ts`                   | What the device is doing                                       |
+| `src/format.ts`                  | Numbers in the user's own format, written and read back        |
 | `src/controls.ts`                | The user's own controls and the services they call             |
 | `src/localize/languages/`        | The card's texts, one JSON file per language                   |
 | `docs/screenshots.json`          | The made-up data the README's screenshots are taken from       |

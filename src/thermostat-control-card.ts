@@ -13,6 +13,8 @@ import { callFor, domainOf, kindOf, numberWithin, usable } from "./controls";
 import { ACTION_MODES, doing } from "./doing";
 import { drawing } from "./draw";
 import "./editor";
+import { formatNumber, readNumber } from "./format";
+import type { NumberFormat } from "./format";
 import type { HassEntity, HomeAssistant } from "./hass";
 import { modeIcon, readIcons } from "./icons";
 import type { ChoiceIcons } from "./icons";
@@ -69,7 +71,8 @@ interface Pending {
 }
 
 interface Drag {
-    handle: Handle;
+    /** Not known yet while two targets are in one place and the pointer is on them. */
+    handle?: Handle;
     pointer: number;
     x: number;
     /** A touch moves the target only once it has gone sideways, so scrolling the page over the scale changes nothing. */
@@ -79,9 +82,6 @@ interface Drag {
 
 /** The options that are lists, besides the controls. */
 const LISTS = ["hide", "in_order", "groups", "modes", ...Object.values(CHOICE_OPTIONS)] as const;
-
-/** Kept by the language and the decimals, as making a formatter takes far longer than using it. */
-const formatters = new Map<string, Intl.NumberFormat>();
 
 /** How far a touch goes sideways before it is a drag. */
 const TOUCH_SLACK_PX = 6;
@@ -116,9 +116,6 @@ export class ThermostatControlCard extends LitElement {
     }
 
     public setConfig(config: ThermostatControlCardConfig): void {
-        if (config.entity && !DOMAINS.includes(domainOf(config.entity))) {
-            throw new Error(this.text("card.wrong_kind"));
-        }
         if (config.layout && !LAYOUTS.includes(config.layout)) {
             throw new Error(this.text("card.wrong_layout").replace("{layout}", String(config.layout)));
         }
@@ -192,7 +189,8 @@ export class ThermostatControlCard extends LitElement {
     }
 
     private entity(): HassEntity | undefined {
-        return this.config?.entity ? this.hass?.states[this.config.entity] : undefined;
+        const id = this.config?.entity;
+        return id && DOMAINS.includes(domainOf(id)) ? this.hass?.states[id] : undefined;
     }
 
     private shows(part: Part): boolean {
@@ -243,15 +241,13 @@ export class ThermostatControlCard extends LitElement {
         return value === undefined ? undefined : value * (sensor!.attributes.unit_of_measurement === "kW" ? 1000 : 1);
     }
 
-    private number(value: number, least: number, most = Math.max(least, 1)): string {
-        const language = this.hass?.locale?.language ?? this.hass?.language;
-        const key = `${language} ${least} ${most}`;
-        let formatter = formatters.get(key);
-        if (!formatter) {
-            formatter = new Intl.NumberFormat(language, { minimumFractionDigits: least, maximumFractionDigits: most });
-            formatters.set(key, formatter);
-        }
-        return formatter.format(value);
+    private numberFormat(): NumberFormat {
+        const { locale, language } = this.hass ?? {};
+        return { language: locale?.language ?? language ?? browserLanguage(), number_format: locale?.number_format };
+    }
+
+    private number(value: number, least: number): string {
+        return formatNumber(this.numberFormat(), value, least, Math.max(least, 1));
     }
 
     /** The choices in the config's order, or all of the entity's. One the entity doesn't have is left out. */
@@ -353,6 +349,8 @@ export class ThermostatControlCard extends LitElement {
 
     private setMode(entity: HassEntity, mode: string): void {
         const id = entity.entity_id;
+        // A target still waiting goes first, in the order the user made the changes.
+        this.sendTarget();
         this.hold(entity, "state", mode);
         if (domainOf(id) === "climate") this.call("climate", "set_hvac_mode", { entity_id: id, hvac_mode: mode }, [`${id}|state`]);
         else this.call("water_heater", "set_operation_mode", { entity_id: id, operation_mode: mode }, [`${id}|state`]);
@@ -385,14 +383,19 @@ export class ThermostatControlCard extends LitElement {
         this.stepTimer = window.setTimeout(() => this.sendTarget(), STEP_DELAY_MS);
     }
 
-    /** Sends the targets waiting. Two go together, as Home Assistant takes them only so. */
+    /**
+     * Sends the targets waiting. Two go together, as Home Assistant takes them only so. Those the entity no longer has are
+     * taken back instead, and all of them when it has become unavailable.
+     */
     private sendTarget(): void {
         window.clearTimeout(this.stepTimer);
         this.stepTimer = undefined;
         const entity = this.entity();
-        if (!entity) return;
-        const keys = Object.keys(targetsOf(entity)).map((attribute) => `${entity.entity_id}|${attribute}`);
-        if (!keys.some((key) => this.pending.get(key)?.queued)) return;
+        const keys = entity && usable(entity) ? Object.keys(targetsOf(entity)).map((attribute) => `${entity.entity_id}|${attribute}`) : [];
+        for (const [key, { queued }] of [...this.pending]) {
+            if (queued && key.startsWith(`${this.config?.entity}|`) && !keys.includes(key)) this.drop(key);
+        }
+        if (!entity || !keys.some((key) => this.pending.get(key)?.queued)) return;
         const targets = Object.fromEntries(keys.map((key) => [key.split("|")[1], this.pending.get(key)?.value]));
         keys.forEach((key) => this.expire(key));
         this.call(domainOf(entity.entity_id), "set_temperature", { entity_id: entity.entity_id, ...targets }, keys);
@@ -405,19 +408,19 @@ export class ThermostatControlCard extends LitElement {
         return snap(limits.min + ((event.clientX - track.left) / track.width) * (limits.max - limits.min), limits);
     }
 
+    /** The handle that goes to a value: the nearer of two, and of two in one place the one on the value's side. */
+    private handleFor({ temperature, target_temp_low: low, target_temp_high: high }: Targets, value: number): Handle | undefined {
+        if (temperature !== undefined) return "temperature";
+        if (low === undefined || high === undefined || (low === high && value === low)) return undefined;
+        return value - low < high - value ? "target_temp_low" : "target_temp_high";
+    }
+
     private scaleDown = (event: PointerEvent): void => {
         const entity = this.entity();
         if (!entity || event.button > 0 || !usable(entity)) return;
         const targets = this.targets(entity);
-        const value = this.valueAt(event, limitsOf(entity, this.unit()));
-        const { target_temp_low: low, target_temp_high: high } = targets;
-        let handle: Handle = "temperature";
-        if (targets.temperature === undefined) {
-            if (low === undefined || high === undefined) return;
-            // The nearer of the two, and of two in one place the one on the pointer's side.
-            handle = value - low < high - value || (low === high && value < low) ? "target_temp_low" : "target_temp_high";
-            this.chosen = handle;
-        }
+        if (!Object.keys(targets).length) return;
+        const handle = this.handleFor(targets, this.valueAt(event, limitsOf(entity, this.unit())));
         const scale = event.currentTarget as HTMLElement;
         scale.setPointerCapture?.(event.pointerId);
         this.drag = { handle, pointer: event.pointerId, x: event.clientX, moving: event.pointerType !== "touch", targets };
@@ -430,7 +433,11 @@ export class ThermostatControlCard extends LitElement {
         if (!entity || !drag || drag.pointer !== event.pointerId) return;
         if (!drag.moving && Math.abs(event.clientX - drag.x) < TOUCH_SLACK_PX) return;
         const limits = limitsOf(entity, this.unit());
-        this.drag = { ...drag, moving: true, targets: moved(drag.targets, drag.handle, this.valueAt(event, limits), limits) };
+        const value = this.valueAt(event, limits);
+        const handle = drag.handle ?? this.handleFor(drag.targets, value);
+        if (!handle) return;
+        if (handle !== "temperature") this.chosen = handle;
+        this.drag = { ...drag, handle, moving: true, targets: moved(drag.targets, handle, value, limits) };
     };
 
     private scaleUp = (): void => {
@@ -501,27 +508,32 @@ export class ThermostatControlCard extends LitElement {
         this.numberTimers.delete(id);
         const entity = this.hass?.states[id];
         const value = numberOf(this.pending.get(`${id}|state`)?.value);
-        if (entity && value !== undefined) this.changeControl(entity, value);
+        if (!entity || !usable(entity)) this.drop(`${id}|state`);
+        else if (value !== undefined) this.changeControl(entity, value);
     }
 
-    /** A value typed. One that isn't a number, or that the entity wouldn't take, puts the field back. */
+    /** A value typed replaces the presses still waiting. One that isn't a number only puts the field back. */
     private typeNumber(entity: HassEntity, field: HTMLInputElement): void {
-        window.clearTimeout(this.numberTimers.get(entity.entity_id));
-        this.numberTimers.delete(entity.entity_id);
-        const typed = numberOf(field.value.trim().replace(",", "."));
-        if (typed === undefined) {
-            field.value = this.numberText(entity);
-            return;
+        const typed = readNumber(this.numberFormat(), field.value);
+        if (typed !== undefined) {
+            window.clearTimeout(this.numberTimers.get(entity.entity_id));
+            this.numberTimers.delete(entity.entity_id);
+            this.changeControl(entity, numberWithin(entity, typed));
         }
-        const value = numberWithin(entity, typed);
-        this.changeControl(entity, value);
         field.value = this.numberText(entity);
     }
 
+    /** A number in its field, without the grouping that would be in the way of editing it. */
     private numberText(entity: HassEntity): string {
         const value = numberOf(this.valueShown(entity, "state"));
         const least = decimalsOf(numberOf(entity.attributes.step) ?? 1);
-        return value === undefined ? "" : this.number(value, least, Math.max(least, 2));
+        return value === undefined ? "" : formatNumber(this.numberFormat(), value, least, Math.max(least, 2), false);
+    }
+
+    /** A text in its field, which is empty while the entity has none. */
+    private fieldText(entity: HassEntity): string {
+        const text = String(this.valueShown(entity, "state"));
+        return text === "unknown" ? "" : text;
     }
 
     private controlName(control: ControlConfig, entity: HassEntity | undefined): string {
@@ -545,6 +557,7 @@ export class ThermostatControlCard extends LitElement {
 
     private stateText(entity: HassEntity): string {
         const value = String(this.valueShown(entity, "state"));
+        if (entity.attributes.mode === "password" && !["unavailable", "unknown"].includes(value)) return "••••••";
         return this.hass?.formatEntityState?.(entity, value) ?? value;
     }
 
@@ -644,6 +657,11 @@ export class ThermostatControlCard extends LitElement {
             }
         }
         const entity = this.entity();
+        // The dialog and a drag go with the thermostat, and no event tells of it.
+        if (!entity) {
+            this.closed();
+            this.drag = undefined;
+        }
         if (entity && this.hass && this.iconsFor !== entity.entity_id) {
             this.iconsFor = entity.entity_id;
             void readIcons(this.hass, entity).then((icons) => {
@@ -715,7 +733,9 @@ export class ThermostatControlCard extends LitElement {
                 }
                 ${
                     config.entity
-                        ? problem("missing", this.text("card.missing"), { ids: [config.entity] })
+                        ? problem("missing", this.text(DOMAINS.includes(domainOf(config.entity)) ? "card.missing" : "card.wrong_kind"), {
+                              ids: [config.entity],
+                          })
                         : problem("setup", this.text("card.choose"))
                 }
             </ha-card>`;
@@ -814,14 +834,30 @@ export class ThermostatControlCard extends LitElement {
         </button>`;
     }
 
+    /** The targets' numbers. Of two, each is a button that picks the one − and + change. */
+    private targetNumbers(entity: HassEntity): TemplateResult[] {
+        const targets = this.targets(entity);
+        const decimals = decimalsOf(limitsOf(entity, this.unit()).step);
+        const handles = Object.keys(targets) as Handle[];
+        return handles.map((handle) => {
+            const text = this.number(targets[handle]!, decimals);
+            if (handles.length === 1) return html`<span title=${this.text("card.target")}>${text}</span>`;
+            return html`<button
+                class="pick ${handle === this.chosen ? "on" : ""}"
+                aria-pressed=${handle === this.chosen ? "true" : "false"}
+                title=${this.text(`card.${handle}`)}
+                @click=${() => (this.chosen = handle)}
+            >
+                ${text}
+            </button>`;
+        });
+    }
+
     /** The target as the big number and the current temperature under it, or the other way round. */
     private numbers(entity: HassEntity, dim: string): TemplateResult {
-        const targets = this.targets(entity);
         const current = this.current(entity);
-        const decimals = decimalsOf(limitsOf(entity, this.unit()).step);
-        const shown = (Object.keys(targets) as Handle[]).map((handle) => ({ handle, text: this.number(targets[handle]!, decimals) }));
+        const shown = this.targetNumbers(entity);
         const currentText = this.currentText(entity);
-        const targetText = shown.map(({ text }) => text).join(" – ");
         const unit = html`<small>${this.unit()}</small>`;
         let big: TemplateResult;
         let under: TemplateResult;
@@ -830,23 +866,9 @@ export class ThermostatControlCard extends LitElement {
             under = html`${usable(entity) ? this.text("card.no_target") : ""}`;
         } else if (this.config?.current_primary) {
             big = html`<span title=${this.text("card.current")}>${currentText}</span>${unit}`;
-            under = html`<ha-icon icon="mdi:target"></ha-icon><span title=${this.text("card.target")}>${targetText} ${this.unit()}</span>`;
+            under = html`<ha-icon icon="mdi:target"></ha-icon>${shown}<span>${this.unit()}</span>`;
         } else {
-            big = html`${
-                shown.length > 1
-                    ? shown.map(
-                          ({ handle, text }) =>
-                              html`<button
-                                  class="pick ${handle === this.chosen ? "on" : ""}"
-                                  aria-pressed=${handle === this.chosen ? "true" : "false"}
-                                  title=${this.text(`card.${handle}`)}
-                                  @click=${() => (this.chosen = handle)}
-                              >
-                                  ${text}
-                              </button>`,
-                      )
-                    : html`<span title=${this.text("card.target")}>${shown[0]!.text}</span>`
-            }${unit}`;
+            big = html`${shown}${unit}`;
             under =
                 current === undefined
                     ? html``
@@ -1013,14 +1035,12 @@ export class ThermostatControlCard extends LitElement {
 
     /** The compact layout's second line: the target, and a button that opens the rest. */
     private line(entity: HassEntity): TemplateResult {
-        const targets = this.targets(entity);
-        const decimals = decimalsOf(limitsOf(entity, this.unit()).step);
-        const shown = (Object.keys(targets) as Handle[]).map((handle) => this.number(targets[handle]!, decimals));
+        const shown = this.targetNumbers(entity);
         const mode = this.modeOf(entity);
         const airs = this.airs(entity).filter((air) => air !== "preset_mode");
         return html`<div class="line">
             ${this.stepButton(entity, -1)}
-            <span class="target ${shown.length > 1 ? "two" : ""}" title=${this.text("card.target")}>${shown.join("–") || "–"}</span>
+            <span class="target ${shown.length > 1 ? "two" : ""}">${shown.length ? shown : "–"}</span>
             ${this.stepButton(entity, 1)}
             <button class="more" aria-haspopup="dialog" aria-label=${this.text("card.more")} @click=${() => this.show({ kind: "all" })}>
                 <span class="mode"
@@ -1066,8 +1086,8 @@ export class ThermostatControlCard extends LitElement {
         }
         const controls = controlsOf(this.config?.controls);
         const airs = this.airs(entity);
-        return html`${this.shows("modes") ? this.modeTray(entity) : nothing} ${airs.length ? this.airTiles(entity, airs, "") : nothing}
-        ${controls.length ? this.controlTiles(controls) : nothing}
+        return html`${this.shows("modes") && this.modes(entity).length ? this.modeTray(entity) : nothing}
+        ${airs.length ? this.airTiles(entity, airs, "") : nothing} ${controls.length ? this.controlTiles(controls) : nothing}
         ${(this.config?.groups ?? []).map(
             (group) =>
                 html`<div class="panel">
@@ -1088,7 +1108,7 @@ export class ThermostatControlCard extends LitElement {
                     aria-pressed=${value === now ? "true" : "false"}
                     title=${name}
                     ?disabled=${!usable(entity)}
-                    @click=${() => this.setAir(entity, air, value)}
+                    @click=${() => (value === now ? this.back() : this.setAir(entity, air, value))}
                 >
                     ${picture}<span class="value">${name}</span>
                 </button>`;
@@ -1156,7 +1176,7 @@ export class ThermostatControlCard extends LitElement {
                 minlength=${numberOf(min) ?? nothing}
                 maxlength=${numberOf(max) ?? nothing}
                 pattern=${pattern ? String(pattern) : nothing}
-                .value=${now === "unknown" ? "" : now}
+                .value=${this.fieldText(entity)}
                 @keydown=${blurOnEnter}
                 @change=${(event: Event) => this.typeText(entity, event.target as HTMLInputElement)}
             />`;
@@ -1185,7 +1205,7 @@ export class ThermostatControlCard extends LitElement {
     private typeText(entity: HassEntity, field: HTMLInputElement): void {
         const least = numberOf(entity.attributes.min) ?? 0;
         if (!field.checkValidity() || field.value.length < least) {
-            field.value = String(this.valueShown(entity, "state"));
+            field.value = this.fieldText(entity);
             return;
         }
         this.changeControl(entity, field.value);

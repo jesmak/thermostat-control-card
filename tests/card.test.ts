@@ -71,7 +71,7 @@ describe("the target", () => {
         expect(callService.mock.calls).toEqual([["climate", "set_temperature", { entity_id: ID, temperature: 22.5 }]]);
     });
 
-    it("holds until the entity reports it, and other news doesn't drop it", async () => {
+    it("holds while the entity reports other news, and goes when it reports another target", async () => {
         const card = await cardWith(hassOf(thermostat()));
         find(card, ".numbers .round:last-child").click();
         vi.advanceTimersByTime(1000);
@@ -139,6 +139,56 @@ describe("the target", () => {
         expect(callService.mock.calls[0]?.[2]).toEqual({ entity_id: ID, target_temp_low: 19, target_temp_high: 24.5 });
     });
 
+    it("is taken back when the thermostat becomes unavailable or changes to two targets before it is sent", async () => {
+        const unavailable = thermostat({}, "unavailable");
+        const two = thermostat({ temperature: null, target_temp_low: 19, target_temp_high: 24 }, "heat_cool");
+        for (const between of [unavailable, two]) {
+            const card = await cardWith(hassOf(thermostat()));
+            raise(card);
+            card.hass = hassOf(between);
+            await card.updateComplete;
+            vi.advanceTimersByTime(1000);
+            card.hass = hassOf(thermostat());
+            await card.updateComplete;
+            expect(big(card)).toBe("21.0°C");
+        }
+        expect(callService).not.toHaveBeenCalled();
+    });
+
+    it("is sent when it is one of two, though a single one waiting before it is taken back", async () => {
+        const card = await cardWith(hassOf(thermostat()));
+        raise(card);
+        card.hass = hassOf(thermostat({ temperature: null, target_temp_low: 19, target_temp_high: 24 }, "heat_cool"));
+        await card.updateComplete;
+        raise(card);
+        vi.advanceTimersByTime(1000);
+        expect(callService.mock.calls.map(([, , data]) => data)).toEqual([{ entity_id: ID, target_temp_low: 19.5, target_temp_high: 24 }]);
+    });
+
+    it("goes before a mode picked while it waits", async () => {
+        const card = await cardWith(hassOf(thermostat()));
+        raise(card);
+        find(card, ".modes button").click();
+        vi.advanceTimersByTime(2000);
+        expect(callService.mock.calls.map(([, service]) => service)).toEqual(["set_temperature", "set_hvac_mode"]);
+    });
+
+    it.each([{ layout: "compact" }, { current_primary: true, hide: ["scale"] }] as Partial<ThermostatControlCardConfig>[])(
+        "has both of two to pick from with %j",
+        async (config) => {
+            const card = await cardWith(hassOf(thermostat({ temperature: null, target_temp_low: 19, target_temp_high: 24 })), config);
+            find(card, ".pick:last-of-type").click();
+            find(card, `[title="Raise the target temperature"]`).click();
+            vi.advanceTimersByTime(1000);
+            expect(callService.mock.calls[0]?.[2]).toEqual({ entity_id: ID, target_temp_low: 19, target_temp_high: 24.5 });
+        },
+    );
+
+    it("is written in the number format of the user's profile", async () => {
+        const card = await cardWith({ ...hassOf(thermostat()), locale: { language: "en", number_format: "decimal_comma" } });
+        expect(big(card)).toBe("21,0°C");
+    });
+
     it("shows a room at exactly 0 degrees", async () => {
         const card = await cardWith(hassOf(thermostat({ current_temperature: 0 })));
         expect(find(card, ".under").textContent).toContain("0 °C");
@@ -172,6 +222,8 @@ describe("a drag on the scale", () => {
         };
         await begin();
         pointer(card, "pointercancel", 100);
+        pointer(card, "pointerup", 100);
+        expect(callService).not.toHaveBeenCalled();
         await begin();
         card.remove();
         document.body.append(card);
@@ -182,6 +234,53 @@ describe("a drag on the scale", () => {
         await card.updateComplete;
         pointer(card, "pointerup", 100);
         expect(callService).not.toHaveBeenCalled();
+    });
+
+    // The scale is 10 px a degree from 16.
+    it.each([
+        [50, 19, 24, { target_temp_low: 21, target_temp_high: 24 }],
+        [60, 19, 24, { target_temp_low: 19, target_temp_high: 22 }],
+        [30, 20, 20, { target_temp_low: 19, target_temp_high: 20 }],
+        [50, 20, 20, { target_temp_low: 20, target_temp_high: 21 }],
+    ])("at %i px takes the nearer of targets at %i and %i", async (at, target_temp_low, target_temp_high, sent) => {
+        const card = await cardWith(hassOf(thermostat({ temperature: null, target_temp_low, target_temp_high }, "heat_cool")));
+        pointer(card, "pointerdown", at, "mouse");
+        pointer(card, "pointerup", at, "mouse");
+        expect(callService.mock.calls[0]?.[2]).toEqual({ entity_id: ID, ...sent });
+    });
+
+    it.each([
+        ["down", [30, 20], { target_temp_low: 18, target_temp_high: 20 }],
+        ["up", [50, 60], { target_temp_low: 20, target_temp_high: 22 }],
+        ["down and then up past where it began", [20, 60], { target_temp_low: 20, target_temp_high: 20 }],
+    ])("from two targets in one place goes %s with one handle", async (_, path, sent) => {
+        const card = await cardWith(hassOf(thermostat({ temperature: null, target_temp_low: 20, target_temp_high: 20 }, "heat_cool")));
+        pointer(card, "pointerdown", 40, "mouse");
+        for (const at of path) pointer(card, "pointermove", at, "mouse");
+        pointer(card, "pointerup", path.at(-1)!, "mouse");
+        expect(callService.mock.calls.map(([, , data]) => data)).toEqual([{ entity_id: ID, ...sent }]);
+    });
+
+    it("ends without a change when the thermostat goes away in the middle", async () => {
+        const card = await cardWith(hassOf(thermostat()));
+        pointer(card, "pointerdown", 100, "mouse");
+        for (const hass of [hassOf(), hassOf(thermostat())]) {
+            card.hass = hass;
+            await card.updateComplete;
+        }
+        expect(big(card)).toBe("21.0°C");
+        pointer(card, "pointermove", 120, "mouse");
+        pointer(card, "pointerup", 120, "mouse");
+        expect(callService).not.toHaveBeenCalled();
+    });
+
+    it("doesn't change which of two − and + move when the page scrolls over it", async () => {
+        const card = await cardWith(hassOf(thermostat({ temperature: null, target_temp_low: 19, target_temp_high: 24 }, "heat_cool")));
+        pointer(card, "pointerdown", 85);
+        pointer(card, "pointercancel", 85);
+        raise(card);
+        vi.advanceTimersByTime(1000);
+        expect(callService.mock.calls[0]?.[2]).toEqual({ entity_id: ID, target_temp_low: 19.5, target_temp_high: 24 });
     });
 });
 
@@ -208,6 +307,100 @@ describe("a control of the user's own", () => {
         vi.advanceTimersByTime(1000);
         expect(callService.mock.calls).toEqual([["input_number", "set_value", { entity_id: "input_number.a", value: 18 }]]);
     });
+
+    const opened = async (control: HassEntity, field: string) => {
+        const card = await cardWith(hassOf(thermostat(), control), { groups: [{ controls: [control.entity_id] }] });
+        find(card, ".group").click();
+        await card.updateComplete;
+        const input = find<HTMLInputElement>(card, field);
+        const type = (value: string) => {
+            input.value = value;
+            input.dispatchEvent(new Event("change"));
+        };
+        return { card, input, type };
+    };
+
+    it("has a number of thousands in its field so that an edit of it is read back", async () => {
+        const big = { entity_id: "input_number.a", state: "1500", attributes: { min: 0, max: 3000, step: 100 } };
+        const { input, type } = await opened(big, ".number-field");
+        expect(input.value).toBe("1500");
+        type(input.value.replace("5", "6"));
+        expect(callService.mock.calls[0]?.[2]).toEqual({ entity_id: "input_number.a", value: 1600 });
+    });
+
+    it("still sends the presses when something that isn't a number is typed after them", async () => {
+        const small = { entity_id: "input_number.a", state: "1", attributes: { min: 0, max: 10, step: 1 } };
+        const { card, input, type } = await opened(small, ".number-field");
+        find(card, "dialog .round:last-of-type").click();
+        type("x");
+        expect(input.value).toBe("2");
+        vi.advanceTimersByTime(1000);
+        expect(callService.mock.calls.map(([, , data]) => data?.value)).toEqual([2]);
+    });
+
+    it("takes a number's presses back when it becomes unavailable before they are sent", async () => {
+        const small = { entity_id: "input_number.a", state: "1", attributes: { min: 0, max: 10, step: 1 } };
+        const { card } = await opened(small, ".number-field");
+        find(card, "dialog .round:last-of-type").click();
+        card.hass = hassOf(thermostat(), { ...small, state: "unavailable" });
+        vi.advanceTimersByTime(1000);
+        card.hass = hassOf(thermostat(), small);
+        await card.updateComplete;
+        expect(callService).not.toHaveBeenCalled();
+        expect(find<HTMLInputElement>(card, ".number-field").value).toBe("1");
+    });
+
+    it("has an empty field again when a text is refused and there was none", async () => {
+        const { input, type } = await opened(
+            { entity_id: "input_text.a", state: "unknown", attributes: { min: 3, max: 10 } },
+            "input.text",
+        );
+        type("a");
+        expect(input.value).toBe("");
+        expect(callService).not.toHaveBeenCalled();
+    });
+
+    it("never shows a password outside its field", async () => {
+        const secret = { entity_id: "input_text.a", state: "hunter2", attributes: { mode: "password" } };
+        const card = await cardWith(hassOf(thermostat(), secret), {
+            controls: ["input_text.a"],
+            groups: [{ summary: ["input_text.a"] }],
+        });
+        expect(find(card, ".control").title).toContain("•");
+        expect(card.shadowRoot!.innerHTML).not.toContain("hunter2");
+    });
+});
+
+describe("the dialog", () => {
+    it("closes without a command when the choice already on is picked", async () => {
+        const card = await cardWith(hassOf(thermostat()));
+        find(card, ".air .tile").click();
+        await card.updateComplete;
+        find(card, ".choices .on").click();
+        await card.updateComplete;
+        expect(find<HTMLDialogElement>(card, "dialog").open).toBe(false);
+        expect(callService).not.toHaveBeenCalled();
+    });
+
+    it("doesn't open again by itself when the thermostat has been gone", async () => {
+        const card = await cardWith(hassOf(thermostat()));
+        find(card, ".air .tile").click();
+        await card.updateComplete;
+        expect(find<HTMLDialogElement>(card, "dialog").open).toBe(true);
+        for (const hass of [hassOf(), hassOf(thermostat())]) {
+            card.hass = hass;
+            await card.updateComplete;
+        }
+        expect(find<HTMLDialogElement>(card, "dialog").open).toBe(false);
+    });
+
+    it("has no tray of modes when there are none", async () => {
+        const card = await cardWith(hassOf(thermostat({ hvac_modes: [] })), { layout: "compact" });
+        find(card, ".more").click();
+        await card.updateComplete;
+        expect(find(card, "dialog .tile")).not.toBeNull();
+        expect(find(card, "dialog .modes")).toBeNull();
+    });
 });
 
 describe("the config", () => {
@@ -229,6 +422,13 @@ describe("what the card shows", () => {
         card.hass = hassOf(thermostat({ hvac_action: "idle" }), reason("Allowed"));
         await card.updateComplete;
         expect(find(card, ".pill").textContent).toBe("Idle");
+    });
+
+    it("tells a water heater over the power limit is heating, whatever its mode is called", async () => {
+        const boiler = { entity_id: "water_heater.a", state: "eco", attributes: { operation_list: ["eco", "off"], temperature: 55 } };
+        const power = { entity_id: "sensor.power", state: "1.2", attributes: { unit_of_measurement: "kW" } };
+        const card = await cardWith(hassOf(boiler, power), { entity: "water_heater.a", power: "sensor.power" });
+        expect(find(card, ".pill").textContent).toBe("Heating");
     });
 
     it("keeps its height whatever the states are", async () => {
@@ -292,6 +492,11 @@ describe("the header and what is missing", () => {
         expect(find(await cardWith(hassOf()), ".look-header")).toBeNull();
     });
 
+    it("tells on the card that the entity is of the wrong kind", async () => {
+        const card = await cardWith(hassOf({ entity_id: "light.a", state: "on", attributes: {} }), { entity: "light.a" });
+        expect(find(card, ".look-message-words").textContent).toBe("The selected entity is neither a thermostat nor a water heater");
+    });
+
     it("tells a missing control's ID only behind its button", async () => {
         const card = await cardWith(hassOf(thermostat()), { controls: ["switch.gone", { entity: "switch.away", name: "Heater" }] });
         const texts = [...card.shadowRoot!.querySelectorAll(".control")].map((tile) =>
@@ -315,10 +520,16 @@ describe("the editor", () => {
                 icon_mode: "auto",
                 icon: "mdi:fan",
                 icon_color: true,
+                power: "sensor.power",
                 power_limit: 50,
                 status_normal: "",
             }),
-        ).toEqual({ type: "x", entity: ID });
+        ).toEqual({ type: "x", entity: ID, power: "sensor.power" });
+    });
+
+    it("keeps a list of choices that has been emptied", () => {
+        const none = withChoices({ type: "x" }, "fan_mode", ["auto", "low"], []);
+        expect(tidyConfig({ ...none, title: "New", controls: [] })).toEqual({ type: "x", title: "New", fan_modes: [] });
     });
 
     it("keeps an empty title, which hides the title", () => {

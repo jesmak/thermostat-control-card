@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { callFor, numberWithin } from "../src/controls";
 import { doing } from "../src/doing";
+import { formatNumber, readNumber } from "../src/format";
 import type { HassEntity } from "../src/hass";
 import { placesOf } from "../src/places";
 import type { Drawn } from "../src/places";
@@ -132,6 +133,28 @@ describe("the user's own controls", () => {
         expect(numberWithin(limit, 17.04)).toBe(17);
         expect(numberWithin(limit, 0.1 + 0.2)).toBe(0.3);
         expect(numberWithin(limit, 400)).toBe(100);
+    });
+});
+
+describe("numbers", () => {
+    it("are written in the number format of the user's profile, and in the language's without one", () => {
+        const written = (number_format?: string) => formatNumber({ language: "en", number_format }, 1234.5, 1, 1);
+        expect(written()).toBe("1,234.5");
+        expect(written("decimal_comma")).toBe("1.234,5");
+        expect(written("none")).toBe("1234.5");
+        expect(formatNumber({ language: "en" }, 1234.5, 1, 1, false)).toBe("1234.5");
+    });
+
+    it("are read back as typed, grouped or not, with either decimal sign and any minus", () => {
+        const read = (typed: string, language = "en", number_format?: string) => readNumber({ language, number_format }, typed);
+        expect(["1600", "1,600", "1,600.5", "17,5", "17.5"].map((typed) => read(typed))).toEqual([1600, 1600, 1600.5, 17.5, 17.5]);
+        expect(["1 600", "1\u00a0600", "\u22124", "1,600", "0,125"].map((typed) => read(typed, "fi"))).toEqual([
+            1600, 1600, -4, 1.6, 0.125,
+        ]);
+        expect(["1.600", "1.600,5", "1.5"].map((typed) => read(typed, "en", "decimal_comma"))).toEqual([1600, 1600.5, 1.5]);
+        expect(["1'600", "1\u2019600.5"].map((typed) => read(typed, "en", "quote_decimal"))).toEqual([1600, 1600.5]);
+        expect(["1,125", "1125"].map((typed) => read(typed, "en", "none"))).toEqual([1.125, 1125]);
+        expect(["", "x", "-"].map((typed) => read(typed))).toEqual([undefined, undefined, undefined]);
     });
 });
 

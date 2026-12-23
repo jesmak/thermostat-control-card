@@ -1796,6 +1796,7 @@ function choicesOf(choices) {
 
 // src/editor.ts
 var optionOf = (chooser) => chooser === "modes" ? "modes" : CHOICE_OPTIONS[chooser];
+var CHOICES = ["modes", ...Object.values(CHOICE_OPTIONS)];
 var TYPED = ["title", "power_limit", "name"];
 function entityChoices(entity, chooser) {
   if (!entity) return [];
@@ -1835,6 +1836,7 @@ function tidyConfig(value) {
   for (const key of Object.keys(config)) {
     const field = config[key];
     if (key === "title" && field === "") continue;
+    if (CHOICES.includes(key) && Array.isArray(field)) continue;
     if (field === void 0 || field === null || field === "" || Array.isArray(field) && !field.length) delete config[key];
   }
   return config;
@@ -2141,6 +2143,47 @@ ThermostatControlCardEditor = __decorateClass([
   t3("thermostat-control-card-editor")
 ], ThermostatControlCardEditor);
 
+// src/format.ts
+function numberLocale({ language, number_format }) {
+  switch (number_format) {
+    case "comma_decimal":
+      return ["en-US", "en"];
+    case "decimal_comma":
+      return ["de", "es", "it"];
+    case "space_comma":
+      return ["fr", "sv", "cs"];
+    case "quote_decimal":
+      return ["de-CH"];
+    case "none":
+      return "en-US";
+    case "system":
+      return void 0;
+    default:
+      return language;
+  }
+}
+var made = /* @__PURE__ */ new Map();
+function formatNumber(format, value, least, most, grouped = true) {
+  const key = [format.language, format.number_format, least, most, grouped].join("|");
+  let formatter = made.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(numberLocale(format), {
+      minimumFractionDigits: least,
+      maximumFractionDigits: most,
+      useGrouping: grouped && format.number_format !== "none" ? void 0 : false
+    });
+    made.set(key, formatter);
+  }
+  return formatter.format(value);
+}
+function readNumber(format, typed) {
+  const text = typed.replace(/[\s'\u2019]/g, "").replace("\u2212", "-");
+  const parts = new Intl.NumberFormat(numberLocale(format), { useGrouping: format.number_format !== "none" }).formatToParts(1e6);
+  const group = parts.find(({ type }) => type === "group")?.value ?? "";
+  const grouped = /^[.,]$/.test(group) && new RegExp(`^-?[1-9]\\d{0,2}([${group}]\\d{3})+(?!\\d)`).test(text);
+  return numberOf((grouped ? text.replaceAll(group, "") : text).replace(",", "."));
+}
+
 // src/icons.ts
 var MODE_ICONS = {
   off: "mdi:power",
@@ -2312,10 +2355,6 @@ var styles = [
             white-space: nowrap;
         }
 
-        .look-header:has(.look-disc) + .sub {
-            padding-inline-start: 40px;
-        }
-
         .sub.warns {
             color: var(--warning-color, #ffa600);
         }
@@ -2418,6 +2457,21 @@ var styles = [
             white-space: nowrap;
             color: var(--secondary-text-color);
             --mdc-icon-size: 14px;
+        }
+
+        /* A small line, so its two numbers take a tap from a little over themselves too. */
+        .under .pick {
+            position: relative;
+        }
+
+        .under .pick::after {
+            content: "";
+            position: absolute;
+            inset: -8px -4px 0;
+        }
+
+        .under .pick + .pick {
+            margin-inline-start: 5px;
         }
 
         .scale {
@@ -2764,6 +2818,8 @@ var styles = [
         }
 
         .target.two {
+            display: flex;
+            gap: 8px;
             font-size: 17px;
         }
 
@@ -3060,7 +3116,6 @@ registry.customCards.push({
 });
 var DOMAINS = ["climate", "water_heater"];
 var LISTS = ["hide", "in_order", "groups", "modes", ...Object.values(CHOICE_OPTIONS)];
-var formatters = /* @__PURE__ */ new Map();
 var TOUCH_SLACK_PX = 6;
 var ThermostatControlCard = class extends i4 {
   constructor() {
@@ -3075,14 +3130,8 @@ var ThermostatControlCard = class extends i4 {
       const entity = this.entity();
       if (!entity || event.button > 0 || !usable(entity)) return;
       const targets = this.targets(entity);
-      const value = this.valueAt(event, limitsOf(entity, this.unit()));
-      const { target_temp_low: low, target_temp_high: high } = targets;
-      let handle = "temperature";
-      if (targets.temperature === void 0) {
-        if (low === void 0 || high === void 0) return;
-        handle = value - low < high - value || low === high && value < low ? "target_temp_low" : "target_temp_high";
-        this.chosen = handle;
-      }
+      if (!Object.keys(targets).length) return;
+      const handle = this.handleFor(targets, this.valueAt(event, limitsOf(entity, this.unit())));
       const scale = event.currentTarget;
       scale.setPointerCapture?.(event.pointerId);
       this.drag = { handle, pointer: event.pointerId, x: event.clientX, moving: event.pointerType !== "touch", targets };
@@ -3094,7 +3143,11 @@ var ThermostatControlCard = class extends i4 {
       if (!entity || !drag || drag.pointer !== event.pointerId) return;
       if (!drag.moving && Math.abs(event.clientX - drag.x) < TOUCH_SLACK_PX) return;
       const limits = limitsOf(entity, this.unit());
-      this.drag = { ...drag, moving: true, targets: moved(drag.targets, drag.handle, this.valueAt(event, limits), limits) };
+      const value = this.valueAt(event, limits);
+      const handle = drag.handle ?? this.handleFor(drag.targets, value);
+      if (!handle) return;
+      if (handle !== "temperature") this.chosen = handle;
+      this.drag = { ...drag, handle, moving: true, targets: moved(drag.targets, handle, value, limits) };
     };
     this.scaleUp = () => {
       const entity = this.entity();
@@ -3141,9 +3194,6 @@ var ThermostatControlCard = class extends i4 {
     return document.createElement("thermostat-control-card-editor");
   }
   setConfig(config) {
-    if (config.entity && !DOMAINS.includes(domainOf(config.entity))) {
-      throw new Error(this.text("card.wrong_kind"));
-    }
     if (config.layout && !LAYOUTS.includes(config.layout)) {
       throw new Error(this.text("card.wrong_layout").replace("{layout}", String(config.layout)));
     }
@@ -3208,7 +3258,8 @@ var ThermostatControlCard = class extends i4 {
     return translate(this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage(), key);
   }
   entity() {
-    return this.config?.entity ? this.hass?.states[this.config.entity] : void 0;
+    const id = this.config?.entity;
+    return id && DOMAINS.includes(domainOf(id)) ? this.hass?.states[id] : void 0;
   }
   shows(part) {
     return !this.config?.hide?.includes(part);
@@ -3249,15 +3300,12 @@ var ThermostatControlCard = class extends i4 {
     const value = numberOf(sensor?.state);
     return value === void 0 ? void 0 : value * (sensor.attributes.unit_of_measurement === "kW" ? 1e3 : 1);
   }
-  number(value, least, most = Math.max(least, 1)) {
-    const language = this.hass?.locale?.language ?? this.hass?.language;
-    const key = `${language} ${least} ${most}`;
-    let formatter = formatters.get(key);
-    if (!formatter) {
-      formatter = new Intl.NumberFormat(language, { minimumFractionDigits: least, maximumFractionDigits: most });
-      formatters.set(key, formatter);
-    }
-    return formatter.format(value);
+  numberFormat() {
+    const { locale, language } = this.hass ?? {};
+    return { language: locale?.language ?? language ?? browserLanguage(), number_format: locale?.number_format };
+  }
+  number(value, least) {
+    return formatNumber(this.numberFormat(), value, least, Math.max(least, 1));
   }
   /** The choices in the config's order, or all of the entity's. One the entity doesn't have is left out. */
   choices(has, chosen) {
@@ -3341,6 +3389,7 @@ var ThermostatControlCard = class extends i4 {
   }
   setMode(entity, mode) {
     const id = entity.entity_id;
+    this.sendTarget();
     this.hold(entity, "state", mode);
     if (domainOf(id) === "climate") this.call("climate", "set_hvac_mode", { entity_id: id, hvac_mode: mode }, [`${id}|state`]);
     else this.call("water_heater", "set_operation_mode", { entity_id: id, operation_mode: mode }, [`${id}|state`]);
@@ -3368,14 +3417,19 @@ var ThermostatControlCard = class extends i4 {
     window.clearTimeout(this.stepTimer);
     this.stepTimer = window.setTimeout(() => this.sendTarget(), STEP_DELAY_MS);
   }
-  /** Sends the targets waiting. Two go together, as Home Assistant takes them only so. */
+  /**
+   * Sends the targets waiting. Two go together, as Home Assistant takes them only so. Those the entity no longer has are
+   * taken back instead, and all of them when it has become unavailable.
+   */
   sendTarget() {
     window.clearTimeout(this.stepTimer);
     this.stepTimer = void 0;
     const entity = this.entity();
-    if (!entity) return;
-    const keys = Object.keys(targetsOf(entity)).map((attribute) => `${entity.entity_id}|${attribute}`);
-    if (!keys.some((key) => this.pending.get(key)?.queued)) return;
+    const keys = entity && usable(entity) ? Object.keys(targetsOf(entity)).map((attribute) => `${entity.entity_id}|${attribute}`) : [];
+    for (const [key, { queued }] of [...this.pending]) {
+      if (queued && key.startsWith(`${this.config?.entity}|`) && !keys.includes(key)) this.drop(key);
+    }
+    if (!entity || !keys.some((key) => this.pending.get(key)?.queued)) return;
     const targets = Object.fromEntries(keys.map((key) => [key.split("|")[1], this.pending.get(key)?.value]));
     keys.forEach((key) => this.expire(key));
     this.call(domainOf(entity.entity_id), "set_temperature", { entity_id: entity.entity_id, ...targets }, keys);
@@ -3384,6 +3438,12 @@ var ThermostatControlCard = class extends i4 {
   valueAt(event, limits) {
     const track = this.renderRoot.querySelector(".track").getBoundingClientRect();
     return snap(limits.min + (event.clientX - track.left) / track.width * (limits.max - limits.min), limits);
+  }
+  /** The handle that goes to a value: the nearer of two, and of two in one place the one on the value's side. */
+  handleFor({ temperature, target_temp_low: low, target_temp_high: high }, value) {
+    if (temperature !== void 0) return "temperature";
+    if (low === void 0 || high === void 0 || low === high && value === low) return void 0;
+    return value - low < high - value ? "target_temp_low" : "target_temp_high";
   }
   scaleKey(event, handle) {
     const steps = {
@@ -3434,25 +3494,29 @@ var ThermostatControlCard = class extends i4 {
     this.numberTimers.delete(id);
     const entity = this.hass?.states[id];
     const value = numberOf(this.pending.get(`${id}|state`)?.value);
-    if (entity && value !== void 0) this.changeControl(entity, value);
+    if (!entity || !usable(entity)) this.drop(`${id}|state`);
+    else if (value !== void 0) this.changeControl(entity, value);
   }
-  /** A value typed. One that isn't a number, or that the entity wouldn't take, puts the field back. */
+  /** A value typed replaces the presses still waiting. One that isn't a number only puts the field back. */
   typeNumber(entity, field) {
-    window.clearTimeout(this.numberTimers.get(entity.entity_id));
-    this.numberTimers.delete(entity.entity_id);
-    const typed = numberOf(field.value.trim().replace(",", "."));
-    if (typed === void 0) {
-      field.value = this.numberText(entity);
-      return;
+    const typed = readNumber(this.numberFormat(), field.value);
+    if (typed !== void 0) {
+      window.clearTimeout(this.numberTimers.get(entity.entity_id));
+      this.numberTimers.delete(entity.entity_id);
+      this.changeControl(entity, numberWithin(entity, typed));
     }
-    const value = numberWithin(entity, typed);
-    this.changeControl(entity, value);
     field.value = this.numberText(entity);
   }
+  /** A number in its field, without the grouping that would be in the way of editing it. */
   numberText(entity) {
     const value = numberOf(this.valueShown(entity, "state"));
     const least = decimalsOf(numberOf(entity.attributes.step) ?? 1);
-    return value === void 0 ? "" : this.number(value, least, Math.max(least, 2));
+    return value === void 0 ? "" : formatNumber(this.numberFormat(), value, least, Math.max(least, 2), false);
+  }
+  /** A text in its field, which is empty while the entity has none. */
+  fieldText(entity) {
+    const text = String(this.valueShown(entity, "state"));
+    return text === "unknown" ? "" : text;
   }
   controlName(control, entity) {
     return control.name || (entity ? this.ownName(entity) : "");
@@ -3472,6 +3536,7 @@ var ThermostatControlCard = class extends i4 {
   }
   stateText(entity) {
     const value = String(this.valueShown(entity, "state"));
+    if (entity.attributes.mode === "password" && !["unavailable", "unknown"].includes(value)) return "\u2022\u2022\u2022\u2022\u2022\u2022";
     return this.hass?.formatEntityState?.(entity, value) ?? value;
   }
   controlIcon(control, entity) {
@@ -3529,6 +3594,10 @@ var ThermostatControlCard = class extends i4 {
       }
     }
     const entity = this.entity();
+    if (!entity) {
+      this.closed();
+      this.drag = void 0;
+    }
     if (entity && this.hass && this.iconsFor !== entity.entity_id) {
       this.iconsFor = entity.entity_id;
       void readIcons(this.hass, entity).then((icons) => {
@@ -3586,7 +3655,9 @@ var ThermostatControlCard = class extends i4 {
                               ${icon ? b2`<span class="look-disc"><ha-icon icon=${icon}></ha-icon></span>` : A}
                               ${name ? b2`<div class="look-title" title=${name}>${name}</div>` : A}
                           </div>` : A}
-                ${config.entity ? problem("missing", this.text("card.missing"), { ids: [config.entity] }) : problem("setup", this.text("card.choose"))}
+                ${config.entity ? problem("missing", this.text(DOMAINS.includes(domainOf(config.entity)) ? "card.missing" : "card.wrong_kind"), {
+        ids: [config.entity]
+      }) : problem("setup", this.text("card.choose"))}
             </ha-card>`;
     }
     const compact = config.layout === "compact";
@@ -3666,14 +3737,29 @@ var ThermostatControlCard = class extends i4 {
             <ha-icon icon=${by > 0 ? "mdi:plus" : "mdi:minus"}></ha-icon>
         </button>`;
   }
+  /** The targets' numbers. Of two, each is a button that picks the one − and + change. */
+  targetNumbers(entity) {
+    const targets = this.targets(entity);
+    const decimals = decimalsOf(limitsOf(entity, this.unit()).step);
+    const handles = Object.keys(targets);
+    return handles.map((handle) => {
+      const text = this.number(targets[handle], decimals);
+      if (handles.length === 1) return b2`<span title=${this.text("card.target")}>${text}</span>`;
+      return b2`<button
+                class="pick ${handle === this.chosen ? "on" : ""}"
+                aria-pressed=${handle === this.chosen ? "true" : "false"}
+                title=${this.text(`card.${handle}`)}
+                @click=${() => this.chosen = handle}
+            >
+                ${text}
+            </button>`;
+    });
+  }
   /** The target as the big number and the current temperature under it, or the other way round. */
   numbers(entity, dim) {
-    const targets = this.targets(entity);
     const current = this.current(entity);
-    const decimals = decimalsOf(limitsOf(entity, this.unit()).step);
-    const shown = Object.keys(targets).map((handle) => ({ handle, text: this.number(targets[handle], decimals) }));
+    const shown = this.targetNumbers(entity);
     const currentText = this.currentText(entity);
-    const targetText = shown.map(({ text }) => text).join(" \u2013 ");
     const unit = b2`<small>${this.unit()}</small>`;
     let big;
     let under;
@@ -3682,18 +3768,9 @@ var ThermostatControlCard = class extends i4 {
       under = b2`${usable(entity) ? this.text("card.no_target") : ""}`;
     } else if (this.config?.current_primary) {
       big = b2`<span title=${this.text("card.current")}>${currentText}</span>${unit}`;
-      under = b2`<ha-icon icon="mdi:target"></ha-icon><span title=${this.text("card.target")}>${targetText} ${this.unit()}</span>`;
+      under = b2`<ha-icon icon="mdi:target"></ha-icon>${shown}<span>${this.unit()}</span>`;
     } else {
-      big = b2`${shown.length > 1 ? shown.map(
-        ({ handle, text }) => b2`<button
-                                  class="pick ${handle === this.chosen ? "on" : ""}"
-                                  aria-pressed=${handle === this.chosen ? "true" : "false"}
-                                  title=${this.text(`card.${handle}`)}
-                                  @click=${() => this.chosen = handle}
-                              >
-                                  ${text}
-                              </button>`
-      ) : b2`<span title=${this.text("card.target")}>${shown[0].text}</span>`}${unit}`;
+      big = b2`${shown}${unit}`;
       under = current === void 0 ? b2`` : b2`<ha-icon icon="mdi:thermometer"></ha-icon
                           ><span title=${this.text("card.current")}>${currentText} ${this.unit()}</span>`;
     }
@@ -3840,14 +3917,12 @@ var ThermostatControlCard = class extends i4 {
   }
   /** The compact layout's second line: the target, and a button that opens the rest. */
   line(entity) {
-    const targets = this.targets(entity);
-    const decimals = decimalsOf(limitsOf(entity, this.unit()).step);
-    const shown = Object.keys(targets).map((handle) => this.number(targets[handle], decimals));
+    const shown = this.targetNumbers(entity);
     const mode = this.modeOf(entity);
     const airs = this.airs(entity).filter((air) => air !== "preset_mode");
     return b2`<div class="line">
             ${this.stepButton(entity, -1)}
-            <span class="target ${shown.length > 1 ? "two" : ""}" title=${this.text("card.target")}>${shown.join("\u2013") || "\u2013"}</span>
+            <span class="target ${shown.length > 1 ? "two" : ""}">${shown.length ? shown : "\u2013"}</span>
             ${this.stepButton(entity, 1)}
             <button class="more" aria-haspopup="dialog" aria-label=${this.text("card.more")} @click=${() => this.show({ kind: "all" })}>
                 <span class="mode"
@@ -3890,8 +3965,8 @@ var ThermostatControlCard = class extends i4 {
     }
     const controls = controlsOf(this.config?.controls);
     const airs = this.airs(entity);
-    return b2`${this.shows("modes") ? this.modeTray(entity) : A} ${airs.length ? this.airTiles(entity, airs, "") : A}
-        ${controls.length ? this.controlTiles(controls) : A}
+    return b2`${this.shows("modes") && this.modes(entity).length ? this.modeTray(entity) : A}
+        ${airs.length ? this.airTiles(entity, airs, "") : A} ${controls.length ? this.controlTiles(controls) : A}
         ${(this.config?.groups ?? []).map(
       (group) => b2`<div class="panel">
                     <div class="panel-name">${this.groupName(group)}</div>
@@ -3910,7 +3985,7 @@ var ThermostatControlCard = class extends i4 {
                     aria-pressed=${value === now ? "true" : "false"}
                     title=${name}
                     ?disabled=${!usable(entity)}
-                    @click=${() => this.setAir(entity, air, value)}
+                    @click=${() => value === now ? this.back() : this.setAir(entity, air, value)}
                 >
                     ${picture}<span class="value">${name}</span>
                 </button>`;
@@ -3974,7 +4049,7 @@ var ThermostatControlCard = class extends i4 {
                 minlength=${numberOf(min) ?? A}
                 maxlength=${numberOf(max) ?? A}
                 pattern=${pattern ? String(pattern) : A}
-                .value=${now === "unknown" ? "" : now}
+                .value=${this.fieldText(entity)}
                 @keydown=${blurOnEnter}
                 @change=${(event) => this.typeText(entity, event.target)}
             />`;
@@ -4001,7 +4076,7 @@ var ThermostatControlCard = class extends i4 {
   typeText(entity, field) {
     const least = numberOf(entity.attributes.min) ?? 0;
     if (!field.checkValidity() || field.value.length < least) {
-      field.value = String(this.valueShown(entity, "state"));
+      field.value = this.fieldText(entity);
       return;
     }
     this.changeControl(entity, field.value);
