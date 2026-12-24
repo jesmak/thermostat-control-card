@@ -19,7 +19,7 @@ import type { HassEntity, HomeAssistant } from "./hass";
 import { modeIcon, readIcons } from "./icons";
 import type { ChoiceIcons } from "./icons";
 import { browserLanguage, translate } from "./localize/localize";
-import { idsInfo, markBar, nothingToShow, placeDialog, problem } from "./look";
+import { closeBeside, idsInfo, markBar, nothingToShow, placeDialog, problem } from "./look";
 import { placesOf } from "./places";
 import type { Place } from "./places";
 import { heightOf, rowsOf } from "./size";
@@ -586,14 +586,6 @@ export class ThermostatControlCard extends LitElement {
         this.views = [];
     };
 
-    private readonly dialogClicked = (event: MouseEvent): void => {
-        const dialog = event.currentTarget as HTMLDialogElement;
-        if (event.target !== dialog) return;
-        const box = dialog.getBoundingClientRect();
-        const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
-        if (!inside) dialog.close();
-    };
-
     /** Over the card, or under a compact one when there is room, so its two lines stay in view. */
     private readonly place = (): void => {
         const dialog = this.dialog();
@@ -744,7 +736,13 @@ export class ThermostatControlCard extends LitElement {
         const color = this.modeColor(entity, this.modeOf(entity));
         return html`<ha-card class=${compact ? "compact" : "look-dims"} style="${height}; --mode: ${color}">
             ${this.hasHeader() ? this.header(entity, compact) : nothing} ${compact ? this.line(entity) : this.full(entity)}
-            <dialog class="look-dialog" aria-label=${this.viewTitle(entity)} @close=${this.closed} @click=${this.dialogClicked}>
+            <dialog
+                class="look-dialog"
+                aria-label=${this.viewTitle(entity)}
+                @close=${this.closed}
+                @pointerdown=${closeBeside}
+                @click=${closeBeside}
+            >
                 ${this.views.length ? this.dialogContent(entity) : nothing}
             </dialog>
         </ha-card>`;

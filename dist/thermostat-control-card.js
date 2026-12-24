@@ -1689,6 +1689,18 @@ function placeDialog(dialog, line) {
   const top = box.top + height <= window.innerHeight - DIALOG_EDGE_PX ? box.top : box.bottom - height;
   dialog.style.top = `${Math.max(top, DIALOG_EDGE_PX)}px`;
 }
+var pressedBeside = /* @__PURE__ */ new WeakSet();
+function closeBeside(event) {
+  const dialog = event.currentTarget;
+  const { clientX: x2, clientY: y3 } = event;
+  const box = dialog.getBoundingClientRect();
+  const beside = event.target === dialog && (x2 < box.left || x2 > box.right || y3 < box.top || y3 > box.bottom);
+  if (event.type === "pointerdown") {
+    pressedBeside[beside ? "add" : "delete"](dialog);
+  } else if (beside && pressedBeside.has(dialog)) {
+    dialog.close();
+  }
+}
 
 // src/places.ts
 var KNOWN = {
@@ -3165,13 +3177,6 @@ var ThermostatControlCard = class extends i4 {
       this.stopFollowing();
       this.views = [];
     };
-    this.dialogClicked = (event) => {
-      const dialog = event.currentTarget;
-      if (event.target !== dialog) return;
-      const box = dialog.getBoundingClientRect();
-      const inside = event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
-      if (!inside) dialog.close();
-    };
     /** Over the card, or under a compact one when there is room, so its two lines stay in view. */
     this.place = () => {
       const dialog = this.dialog();
@@ -3664,7 +3669,13 @@ var ThermostatControlCard = class extends i4 {
     const color = this.modeColor(entity, this.modeOf(entity));
     return b2`<ha-card class=${compact ? "compact" : "look-dims"} style="${height}; --mode: ${color}">
             ${this.hasHeader() ? this.header(entity, compact) : A} ${compact ? this.line(entity) : this.full(entity)}
-            <dialog class="look-dialog" aria-label=${this.viewTitle(entity)} @close=${this.closed} @click=${this.dialogClicked}>
+            <dialog
+                class="look-dialog"
+                aria-label=${this.viewTitle(entity)}
+                @close=${this.closed}
+                @pointerdown=${closeBeside}
+                @click=${closeBeside}
+            >
                 ${this.views.length ? this.dialogContent(entity) : A}
             </dialog>
         </ha-card>`;

@@ -382,6 +382,23 @@ describe("the dialog", () => {
         expect(callService).not.toHaveBeenCalled();
     });
 
+    it("stays open, and sends nothing, when a press in a field ends beside it", async () => {
+        const field = { entity_id: "input_text.a", state: "old", attributes: { min: 0, max: 60 } };
+        const card = await cardWith(hassOf(thermostat(), field), { groups: [{ controls: ["input_text.a"] }] });
+        find(card, ".group").click();
+        await card.updateComplete;
+        const dialog = find<HTMLDialogElement>(card, "dialog");
+        const press = (target: HTMLElement, clientX: number) =>
+            target.dispatchEvent(new PointerEvent("pointerdown", { clientX, bubbles: true }));
+        press(find(card, "input.text"), 0);
+        dialog.dispatchEvent(new MouseEvent("click", { clientX: 50 }));
+        expect(dialog.open).toBe(true);
+        expect(callService).not.toHaveBeenCalled();
+        press(dialog, 50);
+        dialog.dispatchEvent(new MouseEvent("click", { clientX: 50 }));
+        expect(dialog.open).toBe(false);
+    });
+
     it("doesn't open again by itself when the thermostat has been gone", async () => {
         const card = await cardWith(hassOf(thermostat()));
         find(card, ".air .tile").click();
