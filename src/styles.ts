@@ -1,7 +1,7 @@
 import { css } from "lit";
 import type { CSSResultGroup } from "lit";
 
-import { lookDialog, lookHeader, lookMessage, lookScroll } from "./look";
+import { lookDialog, lookHeader, lookMessage, lookScroll, lookSwitch } from "./look";
 
 /** The heights here are the ones size.ts counts the card's rows from. */
 export const styles: CSSResultGroup = [
@@ -9,6 +9,7 @@ export const styles: CSSResultGroup = [
     lookMessage,
     lookScroll,
     lookDialog,
+    lookSwitch,
     css`
         :host {
             display: block;
@@ -726,34 +727,6 @@ export const styles: CSSResultGroup = [
             color: var(--secondary-text-color);
         }
 
-        .switch {
-            flex: none;
-            box-sizing: border-box;
-            width: 38px;
-            height: 22px;
-            padding: 3px;
-            border-radius: 11px;
-            background: color-mix(in srgb, var(--secondary-text-color) 35%, transparent);
-        }
-
-        .switch::after {
-            content: "";
-            display: block;
-            width: 16px;
-            height: 16px;
-            border-radius: 50%;
-            background: var(--card-background-color, #fff);
-            transition: transform 0.2s ease;
-        }
-
-        .switch.on {
-            background: var(--primary-color);
-        }
-
-        .switch.on::after {
-            transform: translateX(16px);
-        }
-
         .press,
         .field {
             flex: none;
@@ -832,14 +805,6 @@ export const styles: CSSResultGroup = [
                 color: var(--primary-text-color);
             }
 
-            .switch:hover {
-                background: color-mix(in srgb, var(--secondary-text-color) 50%, transparent);
-            }
-
-            .switch.on:hover {
-                background: var(--secondary-text-color);
-            }
-
             .row button.control-name:hover {
                 text-decoration: underline;
             }
@@ -848,8 +813,7 @@ export const styles: CSSResultGroup = [
         @media (prefers-reduced-motion: reduce) {
             .stretch,
             .now,
-            .handle,
-            .switch::after {
+            .handle {
                 transition: none;
             }
         }

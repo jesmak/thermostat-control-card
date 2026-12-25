@@ -1406,6 +1406,86 @@ var lookPills = /* @__PURE__ */ (() => i`
         }
     }
 `)();
+var lookSwitch = /* @__PURE__ */ (() => i`
+    .look-switch {
+        position: relative;
+        flex: none;
+        width: 36px;
+        height: 20px;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--secondary-text-color) 30%, transparent);
+        cursor: pointer;
+        transition: background-color 0.2s ease;
+    }
+
+    .look-switch::before {
+        content: "";
+        position: absolute;
+        top: 3px;
+        inset-inline-start: 3px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--secondary-text-color);
+        transition:
+            inset-inline-start 0.2s ease,
+            background-color 0.2s ease;
+    }
+
+    /* A finger's worth of room around it, which takes none in the layout. */
+    .look-switch::after {
+        content: "";
+        position: absolute;
+        inset: -10px -6px;
+    }
+
+    .look-switch.on {
+        background: color-mix(in srgb, var(--success-color, #43a047) 35%, transparent);
+    }
+
+    .look-switch.on::before {
+        inset-inline-start: 19px;
+        background: var(--success-color, #43a047);
+    }
+
+    .look-switch:disabled {
+        opacity: 0.4;
+        cursor: default;
+    }
+
+    .look-switch:focus-visible {
+        outline: 2px solid var(--primary-color);
+        outline-offset: 1px;
+    }
+
+    @media (hover: hover) {
+        .look-switch:not(:disabled):hover::before {
+            background: var(--primary-text-color);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .look-switch,
+        .look-switch::before {
+            transition: none;
+        }
+    }
+`)();
+function slideSwitch(on, name, turn) {
+  return b2`<button
+        type="button"
+        role="switch"
+        class="look-switch ${on ? "on" : ""}"
+        aria-checked=${on ? "true" : "false"}
+        aria-label=${name}
+        title=${name}
+        ?disabled=${on === void 0}
+        @click=${turn}
+    ></button>`;
+}
 var PROBLEM_ICONS = {
   /** Nothing has been chosen in the card's settings yet. */
   setup: "mdi:cog-outline",
@@ -2263,6 +2343,7 @@ var styles = [
   lookMessage,
   lookScroll,
   lookDialog,
+  lookSwitch,
   i`
         :host {
             display: block;
@@ -2980,34 +3061,6 @@ var styles = [
             color: var(--secondary-text-color);
         }
 
-        .switch {
-            flex: none;
-            box-sizing: border-box;
-            width: 38px;
-            height: 22px;
-            padding: 3px;
-            border-radius: 11px;
-            background: color-mix(in srgb, var(--secondary-text-color) 35%, transparent);
-        }
-
-        .switch::after {
-            content: "";
-            display: block;
-            width: 16px;
-            height: 16px;
-            border-radius: 50%;
-            background: var(--card-background-color, #fff);
-            transition: transform 0.2s ease;
-        }
-
-        .switch.on {
-            background: var(--primary-color);
-        }
-
-        .switch.on::after {
-            transform: translateX(16px);
-        }
-
         .press,
         .field {
             flex: none;
@@ -3086,14 +3139,6 @@ var styles = [
                 color: var(--primary-text-color);
             }
 
-            .switch:hover {
-                background: color-mix(in srgb, var(--secondary-text-color) 50%, transparent);
-            }
-
-            .switch.on:hover {
-                background: var(--secondary-text-color);
-            }
-
             .row button.control-name:hover {
                 text-decoration: underline;
             }
@@ -3102,8 +3147,7 @@ var styles = [
         @media (prefers-reduced-motion: reduce) {
             .stretch,
             .now,
-            .handle,
-            .switch::after {
+            .handle {
                 transition: none;
             }
         }
@@ -3895,8 +3939,10 @@ var ThermostatControlCard = class extends i4 {
       if (!entity) return this.missingControl(control, "control kind-value");
       const kind = kindOf(control);
       const name = this.controlName(control, entity);
-      const on = kind === "toggle" && this.valueShown(entity, "state") === "on";
-      const value = (kind === "toggle" || kind === "button") && usable(entity) ? "" : this.stateText(entity);
+      const now = String(this.valueShown(entity, "state"));
+      const on = kind === "toggle" && now === "on";
+      const plain2 = kind === "toggle" ? on || now === "off" : kind === "button" && usable(entity);
+      const value = plain2 ? "" : this.stateText(entity);
       const press = () => {
         if (kind === "toggle" || kind === "button") this.changeControl(entity);
         else if (kind === "value") this.moreInfo(control.entity);
@@ -4025,13 +4071,8 @@ var ThermostatControlCard = class extends i4 {
     }
     const now = String(this.valueShown(entity, "state"));
     if (kind === "toggle") {
-      return b2`<button
-                class="switch ${now === "on" ? "on" : ""}"
-                role="switch"
-                aria-checked=${now === "on" ? "true" : "false"}
-                aria-label=${name}
-                @click=${() => this.changeControl(entity)}
-            ></button>`;
+      const on = now === "on" ? true : now === "off" ? false : void 0;
+      return slideSwitch(on, name, () => this.changeControl(entity));
     }
     if (kind === "button") {
       return b2`<button class="press" @click=${() => this.changeControl(entity)}>${this.text("card.press")}</button>`;

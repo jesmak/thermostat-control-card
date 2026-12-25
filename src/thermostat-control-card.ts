@@ -19,7 +19,7 @@ import type { HassEntity, HomeAssistant } from "./hass";
 import { modeIcon, readIcons } from "./icons";
 import type { ChoiceIcons } from "./icons";
 import { browserLanguage, translate } from "./localize/localize";
-import { closeBeside, idsInfo, markBar, nothingToShow, placeDialog, problem } from "./look";
+import { closeBeside, idsInfo, markBar, nothingToShow, placeDialog, problem, slideSwitch } from "./look";
 import { placesOf } from "./places";
 import type { Place } from "./places";
 import { heightOf, rowsOf } from "./size";
@@ -993,8 +993,10 @@ export class ThermostatControlCard extends LitElement {
                 if (!entity) return this.missingControl(control, "control kind-value");
                 const kind = kindOf(control);
                 const name = this.controlName(control, entity);
-                const on = kind === "toggle" && this.valueShown(entity, "state") === "on";
-                const value = (kind === "toggle" || kind === "button") && usable(entity) ? "" : this.stateText(entity);
+                const now = String(this.valueShown(entity, "state"));
+                const on = kind === "toggle" && now === "on";
+                const plain = kind === "toggle" ? on || now === "off" : kind === "button" && usable(entity);
+                const value = plain ? "" : this.stateText(entity);
                 const press = () => {
                     if (kind === "toggle" || kind === "button") this.changeControl(entity);
                     else if (kind === "value") this.moreInfo(control.entity);
@@ -1138,13 +1140,8 @@ export class ThermostatControlCard extends LitElement {
         }
         const now = String(this.valueShown(entity, "state"));
         if (kind === "toggle") {
-            return html`<button
-                class="switch ${now === "on" ? "on" : ""}"
-                role="switch"
-                aria-checked=${now === "on" ? "true" : "false"}
-                aria-label=${name}
-                @click=${() => this.changeControl(entity)}
-            ></button>`;
+            const on = now === "on" ? true : now === "off" ? false : undefined;
+            return slideSwitch(on, name, () => this.changeControl(entity));
         }
         if (kind === "button") {
             return html`<button class="press" @click=${() => this.changeControl(entity)}>${this.text("card.press")}</button>`;

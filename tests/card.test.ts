@@ -399,6 +399,21 @@ describe("the dialog", () => {
         expect(dialog.open).toBe(false);
     });
 
+    it("turns a group's switch from the state it shows, and not at all while the state isn't known", async () => {
+        const pressed = async (state: string) => {
+            const entity = { entity_id: "switch.a", state, attributes: {} };
+            const card = await cardWith(hassOf(thermostat(), entity), { groups: [{ controls: ["switch.a"] }] });
+            find(card, ".group").click();
+            await card.updateComplete;
+            callService.mockClear();
+            find(card, "[role=switch]").click();
+            return callService.mock.calls.map(([, service]) => service);
+        };
+        expect(await pressed("on")).toEqual(["turn_off"]);
+        expect(await pressed("off")).toEqual(["turn_on"]);
+        expect(await pressed("unknown")).toEqual([]);
+    });
+
     it("doesn't open again by itself when the thermostat has been gone", async () => {
         const card = await cardWith(hassOf(thermostat()));
         find(card, ".air .tile").click();
@@ -478,6 +493,22 @@ describe("a change taken back before the entity has answered", () => {
         card.hass = hassOf(climate, toggle("on"));
         await card.updateComplete;
         expect(shown()).toBe("true");
+    });
+});
+
+describe("a switch's tile", () => {
+    it("tells the state only when it is neither on nor off, and can still be pressed", async () => {
+        const tile = async (state: string) => {
+            const card = await cardWith(hassOf(thermostat(), { entity_id: "switch.a", state, attributes: {} }), { controls: ["switch.a"] });
+            return { card, button: find<HTMLButtonElement>(card, ".control") };
+        };
+        for (const state of ["on", "off"]) expect((await tile(state)).button.querySelector("b")).toBeNull();
+        const { card, button } = await tile("unknown");
+        expect(button.querySelector("b")!.textContent).toBe("unknown");
+        button.click();
+        await card.updateComplete;
+        expect(callService.mock.calls.map(([, service]) => service)).toEqual(["turn_on"]);
+        expect(find(card, ".control").querySelector("b")).toBeNull();
     });
 });
 
