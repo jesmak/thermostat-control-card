@@ -31,8 +31,8 @@ instead of shrinking its buttons.
 
 ### With the Marketplace
 
-1. Open Settings › Marketplace, choose Add from link and paste `https://github.com/jesmak/thermostat-control-card`
-2. Open Thermostat control card in the Marketplace and choose Install
+1. Open Settings › Marketplace and search for Thermostat control card
+2. Open it and choose Install
 3. Refresh your browser
 
 ### Manual
@@ -310,6 +310,6 @@ MIT, see [LICENSE](LICENSE).
 [release-date-shield]: https://img.shields.io/github/release-date/jesmak/thermostat-control-card?style=for-the-badge
 [releases]: https://github.com/jesmak/thermostat-control-card/releases
 [downloads-shield]: https://img.shields.io/github/downloads/jesmak/thermostat-control-card/total.svg?style=for-the-badge
-[marketplace-shield]: https://img.shields.io/badge/Marketplace-Custom-orange.svg?style=for-the-badge
+[marketplace-shield]: https://img.shields.io/badge/Marketplace-Default-green.svg?style=for-the-badge
 [marketplace]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=jesmak&repository=thermostat-control-card&category=plugin
 [license-shield]: https://img.shields.io/github/license/jesmak/thermostat-control-card.svg?style=for-the-badge
